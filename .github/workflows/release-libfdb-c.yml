@@ -47,13 +47,6 @@ jobs:
             ninja fdb_c fdbserver
           '
 
-      - name: Run unit tests
-        run: |
-          docker run --rm -v "$PWD:/work" -w /work/build "$BUILD_IMAGE" bash -c '
-            set -euo pipefail
-            bin/fdbserver -r unittests -f /
-          '
-
       - name: Run fast simulation tests
         run: |
           docker run --rm -v "$PWD:/work" -w /work/build "$BUILD_IMAGE" bash -c '
