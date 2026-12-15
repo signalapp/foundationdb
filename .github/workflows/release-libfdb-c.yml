@@ -44,7 +44,7 @@ jobs:
               -DENABLE_SIMULATION_TESTS=ON \
               -DBUILD_JAVA_BINDING=OFF -DBUILD_PYTHON_BINDING=OFF -DBUILD_GO_BINDING=OFF \
               -DBUILD_RUBY_BINDING=OFF -DBUILD_DOCUMENTATION=OFF
-            ninja fdb_c fdbserver
+            ninja fdb_c strip_only_fdb_c fdbserver
           '
 
       - name: Run fast simulation tests
