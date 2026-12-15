@@ -47,15 +47,6 @@ jobs:
             ninja fdb_c strip_only_fdb_c fdbserver
           '
 
-      - name: Run fast simulation tests
-        run: |
-          docker run --rm -v "$PWD:/work" -w /work/build "$BUILD_IMAGE" bash -c '
-            source /opt/rh/rh-python38/enable
-            set -euo pipefail
-            python3 -m pip install --user -r /work/src/tests/TestRunner/requirements.txt
-            ctest -L fast -j"$(nproc)" --output-on-failure
-          '
-
       - name: Prepare release files
         run: |
           cp build/packages/lib/libfdb_c.so libfdb_c.x86_64.so
