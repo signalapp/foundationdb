@@ -1,0 +1,99 @@
+name: Build and release FoundationDB shared client library
+
+on:
+  push:
+    tags:
+      - '7.3.*-signal.*'
+
+permissions:
+  contents: read
+
+env:
+  # See https://hub.docker.com/r/foundationdb/build
+  BUILD_IMAGE: foundationdb/build:centos7-20261119182200-819c6245ac@sha256:6507f39588a59b0652996659e85f89fff41b8274df6927ada9e5577c211a8604
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: src
+
+      # Use `docker run` instead of a job-level `container:`. In a container job, actions
+      # like checkout and upload-artifact also run inside the container, and their Node.js
+      # runtime needs a newer glibc than CentOS 7 has.
+      - name: Build libfdb_c and fdbserver
+        run: |
+          mkdir build
+          docker run --rm -v "$PWD:/work" -w /work/build "$BUILD_IMAGE" bash -c '
+            source /opt/rh/devtoolset-11/enable
+            source /opt/rh/rh-python38/enable
+            set -euo pipefail
+            # The checkout belongs to the runner user, but this container runs as root. Without
+            # this, git commands fail on the repo and the build process needs to use git commands
+            # to insert the git commit hash into the compiled library.
+            git config --global --add safe.directory /work/src
+            CC=clang CXX=clang++ USE_LD=LLD cmake -G Ninja /work/src \
+              -DCMAKE_BUILD_TYPE=Release \
+              -DFDB_RELEASE=ON \
+              -DUSE_AVX=OFF \
+              -DENABLE_SIMULATION_TESTS=ON \
+              -DBUILD_JAVA_BINDING=OFF -DBUILD_PYTHON_BINDING=OFF -DBUILD_GO_BINDING=OFF \
+              -DBUILD_RUBY_BINDING=OFF -DBUILD_DOCUMENTATION=OFF
+            ninja fdb_c strip_only_fdb_c fdbserver
+          '
+      - name: Run unit tests
+        run: |
+          docker run --rm -v "$PWD:/work" -w /work/build "$BUILD_IMAGE" bash -c '
+            set -euo pipefail
+            bin/fdbserver -r unittests -f /
+          '
+
+      - name: Run fast simulation tests
+        run: |
+          docker run --rm -v "$PWD:/work" -w /work/build "$BUILD_IMAGE" bash -c '
+            source /opt/rh/rh-python38/enable
+            set -euo pipefail
+            python3 -m pip install --user -r /work/src/tests/TestRunner/requirements.txt
+            ctest -L fast -j"$(nproc)" --output-on-failure
+          '
+
+      - name: Prepare release files
+        run: |
+          cp build/packages/lib/libfdb_c.so libfdb_c.x86_64.so
+          sha256sum libfdb_c.x86_64.so | tee libfdb_c.x86_64.so.sha256
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: libfdb_c
+          path: |
+            libfdb_c.x86_64.so
+            libfdb_c.x86_64.so.sha256
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: libfdb_c
+
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" \
+            libfdb_c.x86_64.so libfdb_c.x86_64.so.sha256 \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "$GITHUB_REF_NAME" \
+            --notes "" \
+            --latest=false \
+            --draft
